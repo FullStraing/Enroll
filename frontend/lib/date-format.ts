@@ -18,7 +18,9 @@ export function parseDateInput(value?: DateInput): Date | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
   }
-  const safe = value.includes("T") ? value : `${value}T00:00:00`;
+  // Append a UTC offset so the date is not parsed as local midnight, which
+  // shifts the displayed day in timezones west of UTC.
+  const safe = value.includes("T") ? value : `${value}T00:00:00Z`;
   const parsed = new Date(safe);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
