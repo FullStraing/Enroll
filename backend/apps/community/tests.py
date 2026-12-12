@@ -124,3 +124,56 @@ class CommunityApiTests(APITestCase):
         self.assertEqual(author["country"], "")
         self.assertEqual(author["intended_major"], "")
         self.assertEqual(author["intake"], "")
+
+    def test_patch_post_title_only_keeps_body_tag_and_type(self):
+        self.client.post("/api/community/groups/kyrgyzstan-applicants/join/")
+        create_response = self.client.post(
+            "/api/community/groups/kyrgyzstan-applicants/posts/",
+            {
+                "post_type": "guide",
+                "title": "Visa timeline",
+                "body": "Book the interview early.",
+                "tag": "visa",
+            },
+            format="json",
+        )
+        post_id = create_response.json()["id"]
+
+        patch_response = self.client.patch(
+            f"/api/community/posts/{post_id}/",
+            {"title": "Visa timeline, updated"},
+            format="json",
+        )
+
+        self.assertEqual(patch_response.status_code, 200)
+        payload = patch_response.json()
+        self.assertEqual(payload["title"], "Visa timeline, updated")
+        self.assertEqual(payload["body"], "Book the interview early.")
+        self.assertEqual(payload["tag"], "visa")
+        self.assertEqual(payload["post_type"], "guide")
+
+    def test_moderator_hiding_comment_keeps_its_body(self):
+        self.client.post("/api/community/groups/kyrgyzstan-applicants/join/")
+        create_response = self.client.post(
+            "/api/community/groups/kyrgyzstan-applicants/posts/",
+            {"title": "Question", "body": "Post body."},
+            format="json",
+        )
+        post_id = create_response.json()["id"]
+        comment_response = self.client.post(
+            f"/api/community/posts/{post_id}/comments/",
+            {"body": "Comment body."},
+            format="json",
+        )
+        comment_id = comment_response.json()["id"]
+        CommunityMembership.objects.filter(user=self.user).update(role="moderator")
+
+        patch_response = self.client.patch(
+            f"/api/community/comments/{comment_id}/",
+            {"status": "hidden"},
+            format="json",
+        )
+
+        self.assertEqual(patch_response.status_code, 200)
+        self.assertEqual(patch_response.json()["status"], "hidden")
+        self.assertEqual(patch_response.json()["body"], "Comment body.")
