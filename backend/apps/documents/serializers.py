@@ -96,14 +96,14 @@ class DocumentSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-    def validate_application(self, application):
+    def validate_application_id(self, application):
         request = self.context.get("request")
         if application and request and request.user and request.user.is_authenticated:
             if application.student_id != request.user.id:
                 raise serializers.ValidationError("Invalid application.")
         return application
 
-    def validate_student_university(self, student_university):
+    def validate_student_university_id(self, student_university):
         request = self.context.get("request")
         if student_university and request and request.user and request.user.is_authenticated:
             if student_university.student_id != request.user.id:
