@@ -59,7 +59,7 @@ class TaskSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["completed_at"]
 
-    def validate_application(self, application):
+    def validate_application_id(self, application):
         request = self.context.get("request")
         if application and request and request.user and request.user.is_authenticated:
             if application.student_id != request.user.id:
