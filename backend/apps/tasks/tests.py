@@ -57,3 +57,21 @@ class TaskTests(APITestCase):
         self.assertEqual(first.status_code, 201)
         self.assertEqual(second.status_code, 201)
         self.assertEqual(ProductEvent.objects.filter(user=self.user, name="first_task_created").count(), 1)
+
+    def test_cannot_attach_task_to_another_users_application(self):
+        other_user = User.objects.create_user(username="other", password="test-password-123")
+        university = University.objects.create(name="Other University")
+        other_application = Application.objects.create(
+            student=other_user,
+            university=university,
+            status="planned",
+        )
+
+        response = self.client.post(
+            reverse("tasks_list_create"),
+            {"title": "Sneaky task", "application_id": other_application.id},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("application_id", response.data)
