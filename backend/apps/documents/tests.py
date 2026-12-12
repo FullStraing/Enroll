@@ -211,3 +211,21 @@ class DocumentTests(APITestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("file", response.data)
+
+    def test_cannot_link_document_to_another_users_university(self):
+        other_user = User.objects.create_user(username="other", password="test-password-123")
+        other_link = StudentUniversity.objects.create(student=other_user, university=self.university)
+
+        response = self.client.post(
+            reverse("documents_list_create"),
+            {
+                "title": "Sneaky Resume",
+                "type": "resume",
+                "student_university_id": other_link.id,
+                "file": SimpleUploadedFile("resume.pdf", b"%PDF-1.4 test", content_type="application/pdf"),
+            },
+            format="multipart",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("student_university_id", response.data)
