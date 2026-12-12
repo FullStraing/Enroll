@@ -255,19 +255,27 @@ class CommunityPostWriteSerializer(serializers.ModelSerializer):
         if "status" in attrs or "is_pinned" in attrs:
             if not membership or membership.role not in {"moderator", "staff"}:
                 raise serializers.ValidationError("Only moderators can change moderation fields.")
-        attrs["post_type"] = attrs.get("post_type") or "question"
-        body = str(attrs.get("body", "")).strip()
-        if len(body) > 4000:
-            raise serializers.ValidationError("Posts must be 4,000 characters or fewer.")
-        attrs["body"] = body
-        title = str(attrs.get("title", "")).strip()
-        if len(title) > 160:
-            raise serializers.ValidationError("Title must be 160 characters or fewer.")
-        attrs["title"] = title or (body[:72] if body else "Community message")
-        tag = str(attrs.get("tag", "")).strip()
-        if len(tag) > 64:
-            raise serializers.ValidationError("Tag must be 64 characters or fewer.")
-        attrs["tag"] = tag
+# On a partial update, only normalize fields the client actually sent;
+        # injecting defaults for absent fields would wipe them in the view.
+        is_create = self.instance is None
+        if is_create or "post_type" in attrs:
+            attrs["post_type"] = attrs.get("post_type") or "question"
+        if is_create or "body" in attrs:
+            body = str(attrs.get("body", "")).strip()
+            if len(body) > 4000:
+                raise serializers.ValidationError("Posts must be 4,000 characters or fewer.")
+            attrs["body"] = body
+        if is_create or "title" in attrs:
+            title = str(attrs.get("title", "")).strip()
+            if len(title) > 160:
+                raise serializers.ValidationError("Title must be 160 characters or fewer.")
+            body_for_title = attrs.get("body", self.instance.body if self.instance else "")
+            attrs["title"] = title or (body_for_title[:72] if body_for_title else "Community message")
+        if is_create or "tag" in attrs:
+            tag = str(attrs.get("tag", "")).strip()
+            if len(tag) > 64:
+                raise serializers.ValidationError("Tag must be 64 characters or fewer.")
+            attrs["tag"] = tag
         return attrs
 
 
@@ -287,10 +295,11 @@ class CommunityCommentWriteSerializer(serializers.ModelSerializer):
         if "status" in attrs:
             if not membership or membership.role not in {"moderator", "staff"}:
                 raise serializers.ValidationError("Only moderators can moderate comments.")
-        body = str(attrs.get("body", "")).strip()
-        if len(body) > 2000:
-            raise serializers.ValidationError("Comments must be 2,000 characters or fewer.")
-        attrs["body"] = body
+        if self.instance is None or "body" in attrs:
+            body = str(attrs.get("body", "")).strip()
+            if len(body) > 2000:
+                raise serializers.ValidationError("Comments must be 2,000 characters or fewer.")
+            attrs["body"] = body
         return attrs
 
 
