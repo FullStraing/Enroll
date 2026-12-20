@@ -188,6 +188,47 @@ class UniversityDataTests(APITestCase):
         detail_response = self.client.get(reverse("universities_detail", kwargs={"pk": hidden.id}))
         self.assertEqual(detail_response.status_code, 404)
 
+    def test_free_plan_cannot_read_hidden_university_subresources(self):
+        for index in range(6):
+            visible = University.objects.create(name=f"Visible University {index:02d}")
+            UniversityMetric.objects.create(university=visible, key="net_price", value_number=1)
+        hidden = University.objects.create(name="Visible University 99")
+        UniversityMetric.objects.create(university=hidden, key="net_price", value_number=1)
+        UniversityDeadline.objects.create(
+            university=hidden,
+            deadline_type="RD",
+            deadline_date=timezone.now().date() + timedelta(days=30),
+        )
+        UniversitySourceSnapshot.objects.create(
+            university=hidden,
+            source="gradgpt",
+            root_url="https://example.edu",
+            status="success",
+            raw_payload={"secret": True},
+        )
+
+        for name in (
+            "universities_metrics",
+            "universities_deadlines",
+            "universities_latest_snapshot",
+        ):
+            response = self.client.get(reverse(name, kwargs={"pk": hidden.id}))
+            self.assertEqual(response.status_code, 404, name)
+
+    def test_own_university_outside_discover_preview_stays_readable(self):
+        for index in range(6):
+            visible = University.objects.create(name=f"Visible University {index:02d}")
+            UniversityMetric.objects.create(university=visible, key="net_price", value_number=1)
+        own = University.objects.create(name="Visible University 99")
+        StudentUniversity.objects.create(student=self.user, university=own)
+        UniversityMetric.objects.create(university=own, key="net_price", value_number=1)
+
+        detail_response = self.client.get(reverse("universities_detail", kwargs={"pk": own.id}))
+        self.assertEqual(detail_response.status_code, 200)
+        metrics_response = self.client.get(reverse("universities_metrics", kwargs={"pk": own.id}))
+        self.assertEqual(metrics_response.status_code, 200)
+        self.assertEqual(len(metrics_response.data), 1)
+
     def test_category_from_acceptance_rate_helper(self):
         self.assertEqual(category_from_acceptance_rate(5), "high_reach")
         self.assertEqual(category_from_acceptance_rate(16), "reach")

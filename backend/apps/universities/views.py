@@ -294,14 +294,33 @@ class UniversityListView(generics.ListAPIView):
         return self._apply_discover_visibility_limit(queryset)
 
 
+def _get_accessible_university_or_404(request, pk) -> University:
+    """A university is readable when it is inside the plan's discover
+    preview or already in the student's own list. The sub-resource
+    endpoints (metrics, deadlines, source snapshot) must apply the same
+    rule as the detail endpoint, otherwise the preview limit can be
+    bypassed by guessing ids."""
+    university = generics.get_object_or_404(University, pk=pk, is_active=True)
+    if StudentUniversity.objects.filter(student=request.user, university=university).exists():
+        return university
+    list_view = UniversityListView()
+    list_view.request = request
+    visible_ids = list_view.get_queryset().values_list("id", flat=True)
+    if university.id not in visible_ids:
+        raise Http404("University not found.")
+    return university
+
+
 class UniversityDetailView(generics.RetrieveAPIView):
     serializer_class = UniversitySerializer
     permission_classes = [permissions.IsAuthenticated]
 
-    def get_queryset(self):
-        list_view = UniversityListView()
-        list_view.request = self.request
-        return list_view.get_queryset()
+    def get_object(self):
+        university = _get_accessible_university_or_404(self.request, self.kwargs["pk"])
+        return (
+            University.objects.prefetch_related("metrics", "source_snapshots", "deadlines")
+            .get(pk=university.pk)
+        )
 
 
 class StudentUniversityListCreateView(generics.ListCreateAPIView):
@@ -365,7 +384,7 @@ class UniversityLatestSnapshotView(generics.RetrieveAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_object(self):
-        university = generics.get_object_or_404(University, pk=self.kwargs["pk"], is_active=True)
+        university = _get_accessible_university_or_404(self.request, self.kwargs["pk"])
         source = (self.request.query_params.get("source") or "").strip().lower()
         base_qs = UniversitySourceSnapshot.objects.filter(university=university)
 
@@ -388,7 +407,7 @@ class UniversityMetricsView(generics.ListAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
-        university = generics.get_object_or_404(University, pk=self.kwargs["pk"], is_active=True)
+        university = _get_accessible_university_or_404(self.request, self.kwargs["pk"])
         return UniversityMetric.objects.filter(university=university).order_by("key")
 
 
@@ -399,7 +418,7 @@ class UniversityDeadlinesView(generics.ListAPIView):
     TYPE_ORDER = ["RD", "EA", "ED1", "ED2", "REA", "PRIORITY", "TRANSFER_FALL", "TRANSFER_SPRING", "ROLLING", "OTHER"]
 
     def get_queryset(self):
-        university = generics.get_object_or_404(University, pk=self.kwargs["pk"], is_active=True)
+        university = _get_accessible_university_or_404(self.request, self.kwargs["pk"])
         qs = UniversityDeadline.objects.filter(university=university)
         order = models.Case(
             *[models.When(deadline_type=value, then=models.Value(idx)) for idx, value in enumerate(self.TYPE_ORDER)],
