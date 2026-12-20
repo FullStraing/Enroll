@@ -180,6 +180,7 @@ class GoogleAuthView(APIView):
 
         normalized_email = normalize_identity_email(identity.email)
         created = False
+        linked_unverified_account = False
 
         with transaction.atomic():
             auth_identity = UserAuthIdentity.objects.select_related("user").filter(google_sub=identity.sub).first()
@@ -188,6 +189,9 @@ class GoogleAuthView(APIView):
                 auth_identity = UserAuthIdentity.objects.select_related("user").filter(normalized_email=normalized_email).first()
 
                 if auth_identity:
+                    # Registration never proved ownership of this email, so
+                    # whoever set the password may not be the Google owner.
+                    linked_unverified_account = not auth_identity.email_verified
                     if auth_identity.google_sub and auth_identity.google_sub != identity.sub:
                         return Response(
                             {"detail": "Google sign-in is already linked to a different account."},
@@ -205,6 +209,7 @@ class GoogleAuthView(APIView):
                         )
 
                     if legacy_matches:
+                        linked_unverified_account = True
                         user = legacy_matches[0]
                         auth_identity = UserAuthIdentity.objects.create(
                             user=user,
@@ -233,6 +238,12 @@ class GoogleAuthView(APIView):
                         created = True
 
             user = auth_identity.user
+            if linked_unverified_account and user.has_usable_password():
+                # Account pre-hijacking guard: the verified Google owner
+                # takes over, and the unverified password stops working.
+                # They can set a new one via ChangePasswordView.
+                user.set_unusable_password()
+                user.save(update_fields=["password"])
             identity_updates = []
             if auth_identity.normalized_email != normalized_email:
                 auth_identity.normalized_email = normalized_email

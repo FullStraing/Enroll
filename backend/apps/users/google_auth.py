@@ -53,6 +53,8 @@ def verify_google_id_token(id_token: str, expected_client_ids: set[str], timeout
         raise GoogleTokenVerificationError("Google account email is missing.")
     if not email_verified:
         raise GoogleTokenVerificationError("Google account email is not verified.")
+    if not (payload.get("sub") or "").strip():
+        raise GoogleTokenVerificationError("Google account id is missing.")
 
     return GoogleIdentity(
         email=email,

@@ -240,6 +240,43 @@ class GoogleAuthTests(APITestCase):
         self.assertEqual(identity.normalized_email, "existing@example.com")
         self.assertEqual(identity.google_sub, "google-sub-existing")
         self.assertTrue(identity.email_verified)
+        # The legacy account never proved email ownership, so its password
+        # must not survive the Google takeover.
+        existing.refresh_from_db()
+        self.assertFalse(existing.has_usable_password())
+
+    @override_settings(GOOGLE_OAUTH_CLIENT_ID="test-client-id")
+    def test_google_auth_linking_unverified_registration_invalidates_password(self):
+        from unittest.mock import patch
+
+        from apps.users.google_auth import GoogleIdentity
+
+        existing = User.objects.create_user(
+            username="pre-registered",
+            email="victim@example.com",
+            password="<redacted>",
+        )
+        UserAuthIdentity.objects.create(
+            user=existing,
+            normalized_email="victim@example.com",
+            email_verified=False,
+        )
+        mock_identity = GoogleIdentity(
+            email="victim@example.com",
+            email_verified=True,
+            given_name="Victim",
+            family_name="User",
+            full_name="Victim User",
+            sub="google-sub-victim",
+        )
+
+        with patch("apps.users.views.verify_google_id_token", return_value=mock_identity):
+            response = self.client.post(reverse("google_auth"), {"id_token": "fake-token"}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        existing.refresh_from_db()
+        self.assertFalse(existing.has_usable_password())
+        self.assertFalse(existing.check_password("AttackerPass123!"))
 
     @override_settings(GOOGLE_OAUTH_CLIENT_ID="test-client-id")
     def test_google_auth_rejects_legacy_duplicate_email_collision(self):
